@@ -1,0 +1,1416 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Control de Reparaciones MNR</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js para analítica del Dashboard -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- html5-qrcode para lectura de códigos de barras 1D en vivo y desde foto -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .status-btn {
+      transition: all 0.15s ease;
+    }
+    .status-btn.active {
+      border-color: #2563eb;
+      background-color: #eff6ff;
+      color: #1d4ed8;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+    }
+    .sub-btn.active {
+      border-color: #0284c7;
+      background-color: #e0f2fe;
+      color: #0369a1;
+      font-weight: 700;
+    }
+    .toggle-btn.active {
+      border-color: #2563eb;
+      background-color: #2563eb;
+      color: #ffffff;
+    }
+    #qr-reader video {
+      border-radius: 0.75rem;
+      object-fit: cover;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- MODAL DE CONTRASEÑA EXCLUSIVO PARA EL DASHBOARD                       -->
+  <!-- ===================================================================== -->
+  <div id="auth-modal" class="hidden fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm p-6 sm:p-7">
+      <div class="flex items-center justify-between mb-5">
+        <div class="flex items-center gap-3">
+          <div class="bg-blue-600 text-white p-2.5 rounded-xl font-extrabold text-base tracking-wider shadow-sm">MNR</div>
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Acceso a Dashboard</h2>
+            <p class="text-xs text-slate-500">Ingresa la contraseña de administrador</p>
+          </div>
+        </div>
+        <button type="button" id="close-auth-btn"
+          class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="login-pass" class="block text-sm font-semibold text-slate-700 mb-1">Contraseña</label>
+          <input type="password" id="login-pass" required autocomplete="current-password" placeholder="••••••••"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none" />
+        </div>
+
+        <p id="login-error" class="hidden text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+          Contraseña incorrecta.
+        </p>
+
+        <div class="flex gap-2 pt-1">
+          <button type="button" id="cancel-auth-btn"
+            class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-xl transition cursor-pointer text-sm">
+            Cancelar
+          </button>
+          <button type="submit"
+            class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl shadow-md transition cursor-pointer text-sm">
+            Entrar
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- BARRA SUPERIOR DE NAVEGACIÓN Y ESTADO DE SINCRONIZACIÓN               -->
+  <!-- ===================================================================== -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="bg-blue-600 text-white font-extrabold px-2.5 py-1 rounded-lg text-sm tracking-wider">MNR</div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight">Control de Reparaciones MNR</h1>
+          <div class="flex items-center gap-2 text-xs text-slate-400">
+            <span id="sync-indicator" class="inline-flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              Conectado a Google Sheets
+            </span>
+            <span id="role-badge" class="hidden px-2 py-0.5 rounded bg-slate-800 text-emerald-300 font-medium">Admin Activo</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <nav id="nav-tabs" class="flex bg-slate-800 p-1 rounded-xl">
+          <button id="tab-captura" type="button"
+            class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-blue-600 text-white transition cursor-pointer">
+            Capturador
+          </button>
+          <button id="tab-dashboard" type="button"
+            class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition cursor-pointer">
+            Dashboard
+          </button>
+        </nav>
+
+        <button id="logout-btn" type="button"
+          class="hidden px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white text-xs sm:text-sm font-semibold transition cursor-pointer">
+          Bloquear Dashboard
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- CONTENIDO PRINCIPAL                                                   -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+
+    <!-- ==================== VISTA 1: CAPTURADOR (PISO) ==================== -->
+    <section id="view-captura" class="max-w-2xl mx-auto space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-7">
+        <div class="mb-5">
+          <h2 class="text-lg sm:text-xl font-bold text-slate-900">Registro de Unidad Reparada</h2>
+          <p class="text-xs sm:text-sm text-slate-500">Escanea la placa PIN o captura los datos de reparación en línea.</p>
+        </div>
+
+        <form id="repair-form" class="space-y-5">
+          <!-- NÚMERO DE SERIE + ESCÁNER DUAL -->
+          <div>
+            <label for="serial-number" class="block text-sm font-bold text-slate-800 mb-1.5">
+              Número de Serie (PIN) <span class="text-rose-500">*</span>
+            </label>
+            <div class="flex gap-2">
+              <input type="text" id="serial-number" required autocomplete="off" placeholder="Ej. B6G616065"
+                class="flex-1 uppercase font-mono font-semibold text-base rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none" />
+              <button type="button" id="toggle-scanner-btn"
+                class="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold px-4 py-2.5 rounded-xl text-sm transition shrink-0 cursor-pointer">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 12h10" />
+                </svg>
+                <span>Escanear</span>
+              </button>
+            </div>
+
+            <p id="serial-history-hint" class="hidden mt-1.5 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></p>
+
+            <!-- PANEL ESCÁNER -->
+            <div id="scanner-panel" class="hidden mt-3 bg-slate-900 text-white rounded-2xl p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-slate-300">Apunta al código de barras 1D de la placa</span>
+                <div class="flex items-center gap-2">
+                  <label for="native-camera-input"
+                    class="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">
+                    Usar Foto
+                  </label>
+                  <button type="button" id="close-scanner-btn"
+                    class="bg-slate-700 hover:bg-slate-600 text-xs font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer">
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+
+              <input type="file" id="native-camera-input" accept="image/*" capture="environment" class="hidden" />
+              <div id="qr-reader" class="w-full overflow-hidden rounded-xl bg-black min-h-[180px]"></div>
+              <div id="qr-file-reader" class="hidden"></div>
+              <p id="scanner-status" class="text-xs text-slate-300 text-center">Iniciando cámara...</p>
+            </div>
+          </div>
+
+          <!-- REPARADOR -->
+          <div>
+            <label for="repairer-name" class="block text-sm font-bold text-slate-800 mb-1.5">
+              Reparador <span class="text-rose-500">*</span>
+            </label>
+            <input type="text" id="repairer-name" required list="repairers-list" placeholder="Selecciona o escribe el nombre del operador"
+              class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none" />
+            <datalist id="repairers-list">
+              <option value="Estefani Santiago"></option>
+              <option value="Rosa Perez"></option>
+              <option value="Daniel Tlazalo"></option>
+              <option value="Ruben Medellin"></option>
+              <option value="Gerardo Martinez"></option>
+              <option value="Eliazer Moctezuma"></option>
+              <option value="Adrian Vazquez"></option>
+              <option value="Jair Perez"></option>
+              <option value="Alejandro Jaramillo"></option>
+              <option value="Lázaro Santiago"></option>
+              <option value="Adrian Guerrero"></option>
+            </datalist>
+          </div>
+
+          <!-- ESTATUS FINAL -->
+          <div>
+            <label class="block text-sm font-bold text-slate-800 mb-1.5">
+              Estatus Final <span class="text-rose-500">*</span>
+            </label>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <button type="button" data-status="FQC"
+                class="status-btn border-2 border-slate-200 rounded-xl py-3 px-2 text-center font-bold text-sm text-slate-700 hover:border-slate-300 cursor-pointer">
+                FQC
+              </button>
+              <button type="button" data-status="FVT"
+                class="status-btn border-2 border-slate-200 rounded-xl py-3 px-2 text-center font-bold text-sm text-slate-700 hover:border-slate-300 cursor-pointer">
+                FVT
+              </button>
+              <button type="button" data-status="Apoyo"
+                class="status-btn border-2 border-slate-200 rounded-xl py-3 px-2 text-center font-bold text-sm text-slate-700 hover:border-slate-300 cursor-pointer">
+                Apoyo
+              </button>
+              <button type="button" data-status="Cont"
+                class="status-btn border-2 border-slate-200 rounded-xl py-3 px-2 text-center font-bold text-sm text-slate-700 hover:border-slate-300 cursor-pointer">
+                Cont
+              </button>
+            </div>
+            <input type="hidden" id="final-status" required />
+
+            <!-- SUB-OPCIONES DE CONTENCIÓN -->
+            <div id="cont-suboptions" class="hidden mt-3 p-3 bg-sky-50/70 border border-sky-200 rounded-xl">
+              <span class="block text-xs font-bold text-sky-900 mb-2">Área de Contención:</span>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" data-sub="Pintura"
+                  class="sub-btn border border-sky-200 bg-white rounded-xl py-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  Pintura
+                </button>
+                <button type="button" data-sub="Soldadura"
+                  class="sub-btn border border-sky-200 bg-white rounded-xl py-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  Soldadura
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- DEFECTOS NO REPORTADOS -->
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-bold text-slate-800">¿Defectos no reportados?</span>
+              <div class="flex gap-2">
+                <button type="button" id="defects-no-btn"
+                  class="toggle-btn active px-4 py-1.5 rounded-xl border border-slate-300 text-xs font-bold transition cursor-pointer">
+                  No
+                </button>
+                <button type="button" id="defects-yes-btn"
+                  class="toggle-btn px-4 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold transition cursor-pointer">
+                  Sí
+                </button>
+              </div>
+            </div>
+
+            <div id="defects-details-box" class="hidden pt-2 border-t border-slate-200 space-y-3">
+              <div>
+                <label for="defects-qty" class="block text-xs font-bold text-slate-700 mb-1">Cantidad de defectos</label>
+                <input type="number" id="defects-qty" min="1" value="1"
+                  class="w-28 rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-semibold bg-white outline-none focus:border-blue-600" />
+              </div>
+              <div>
+                <label for="defects-desc" class="block text-xs font-bold text-slate-700 mb-1">Descripción de defectos encontrados</label>
+                <textarea id="defects-desc" rows="2" placeholder="Describe los defectos adicionales detectados..."
+                  class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white outline-none focus:border-blue-600"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- COMENTARIO OPCIONAL -->
+          <div>
+            <label for="unit-comment" class="block text-sm font-bold text-slate-800 mb-1.5">
+              Comentario <span class="text-xs font-normal text-slate-400">(Opcional)</span>
+            </label>
+            <textarea id="unit-comment" rows="2" placeholder="Observaciones del retrabajo, piezas cambiadas o notas de entrega..."
+              class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none"></textarea>
+          </div>
+
+          <!-- BOTÓN REGISTRAR UNIDAD -->
+          <button type="submit" id="submit-unit-btn"
+            class="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold py-3.5 rounded-xl shadow-md transition text-base cursor-pointer">
+            Registrar Unidad
+          </button>
+        </form>
+      </div>
+
+      <!-- LISTA INFERIOR DE ÚLTIMOS MOVIMIENTOS REGISTRADOS -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-slate-800">Últimos Movimientos Registrados</h3>
+          <span id="session-count" class="text-xs font-semibold text-slate-500">0 unidades</span>
+        </div>
+        <div id="session-list" class="divide-y divide-slate-100 text-sm">
+          <p class="text-xs text-slate-400 py-3 text-center">Aún no hay capturas registradas.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VISTA 2: DASHBOARD (GERENCIA) ==================== -->
+    <section id="view-dashboard" class="hidden space-y-6">
+
+      <!-- BARRA DE FILTROS TEMPORALES Y SINCRONIZACIÓN -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 flex flex-wrap items-end justify-between gap-4">
+        <div class="flex flex-wrap items-end gap-3">
+          <div>
+            <label for="period-type" class="block text-xs font-bold text-slate-600 mb-1">Periodo</label>
+            <select id="period-type"
+              class="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold bg-white outline-none focus:border-blue-600">
+              <option value="all">Todo el Historial</option>
+              <option value="day">Por Día</option>
+              <option value="week">Por Semana</option>
+              <option value="month">Por Mes</option>
+              <option value="year">Por Año</option>
+            </select>
+          </div>
+
+          <div id="period-value-wrapper" class="hidden">
+            <label id="period-value-label" for="period-value" class="block text-xs font-bold text-slate-600 mb-1">Fecha</label>
+            <input type="date" id="period-value"
+              class="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold bg-white outline-none focus:border-blue-600" />
+          </div>
+
+          <div>
+            <label for="filter-status" class="block text-xs font-bold text-slate-600 mb-1">Estatus</label>
+            <select id="filter-status"
+              class="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold bg-white outline-none focus:border-blue-600">
+              <option value="ALL">Todos</option>
+              <option value="FQC">FQC</option>
+              <option value="FVT">FVT</option>
+              <option value="Apoyo">Apoyo</option>
+              <option value="Cont">Cont</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="search-serial" class="block text-xs font-bold text-slate-600 mb-1">Buscar Serie / Reparador</label>
+            <input type="text" id="search-serial" placeholder="Ej. B6G616065..."
+              class="rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="sync-sheets-btn"
+            class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl transition cursor-pointer">
+            <span>Sincronizar Sheets</span>
+          </button>
+          <button type="button" id="clear-filters-btn"
+            class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl transition cursor-pointer">
+            Limpiar Filtros
+          </button>
+          <button type="button" id="export-csv-btn"
+            class="bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl transition cursor-pointer">
+            Exportar CSV
+          </button>
+        </div>
+      </div>
+
+      <!-- TARJETAS KPI -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <span class="text-xs font-bold text-slate-500 uppercase">Unidades Únicas</span>
+          <p id="kpi-total-units" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">0</p>
+          <span id="kpi-total-moves" class="text-xs text-slate-500">0 movimientos totales</span>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <span class="text-xs font-bold text-slate-500 uppercase">Liberadas FQC / FVT</span>
+          <p id="kpi-released" class="text-2xl sm:text-3xl font-extrabold text-emerald-600 mt-1">0</p>
+          <span class="text-xs text-slate-500">Estatus final aprobado</span>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <span class="text-xs font-bold text-slate-500 uppercase">Con Retrabajos (&gt;1)</span>
+          <p id="kpi-reworks" class="text-2xl sm:text-3xl font-extrabold text-amber-600 mt-1">0</p>
+          <span class="text-xs text-slate-500">Unidades reingresadas</span>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <span class="text-xs font-bold text-slate-500 uppercase">Defectos No Reportados</span>
+          <p id="kpi-unreported" class="text-2xl sm:text-3xl font-extrabold text-rose-600 mt-1">0</p>
+          <span class="text-xs text-slate-500">Acumulado en periodo</span>
+        </div>
+      </div>
+
+      <!-- GRÁFICAS -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 class="text-sm font-bold text-slate-800 mb-3">Distribución por Estatus Final</h3>
+          <div class="h-60">
+            <canvas id="status-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-slate-800">Defectos No Reportados</h3>
+            <span id="chart-defects-badge" class="text-xs font-extrabold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full">
+              Total: 0
+            </span>
+          </div>
+          <div class="h-60">
+            <canvas id="defects-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 class="text-sm font-bold text-slate-800 mb-3">Unidades por Reparador</h3>
+          <div class="h-60">
+            <canvas id="repairer-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- TABLA HISTORIAL DE UNIDADES ÚNICAS -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Historial General de Unidades (Sin Duplicados)</h3>
+            <p class="text-xs text-slate-500">Haz clic en cualquier <strong>Número de Serie</strong> para abrir su Timeline de retrabajos.</p>
+          </div>
+          <span id="table-count-label" class="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">0 unidades</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                <th class="py-3 px-4">Última Fecha</th>
+                <th class="py-3 px-4">Número de Serie</th>
+                <th class="py-3 px-4">Movimientos</th>
+                <th class="py-3 px-4">Último Reparador</th>
+                <th class="py-3 px-4">Estatus Actual</th>
+                <th class="py-3 px-4 text-center">Def. No Reportados</th>
+                <th class="py-3 px-4">Detalle de Defectos</th>
+                <th class="py-3 px-4">Último Comentario</th>
+                <th class="py-3 px-4 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="history-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL TIMELINE DE RETRABAJOS POR UNIDAD                               -->
+  <!-- ===================================================================== -->
+  <div id="timeline-modal" class="hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[85vh] flex flex-col">
+      <div class="p-5 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-blue-600">Trazabilidad de Unidad</span>
+          <h3 id="timeline-modal-title" class="text-lg sm:text-xl font-extrabold text-slate-900 font-mono">Serie: -</h3>
+        </div>
+        <button type="button" id="close-timeline-btn"
+          class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm cursor-pointer">
+          ✕
+        </button>
+      </div>
+      <div id="timeline-modal-body" class="p-5 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL DE CONFIRMACIÓN PERSONALIZADO                                   -->
+  <!-- ===================================================================== -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4">
+      <h3 id="confirm-modal-title" class="text-lg font-bold text-slate-900">Confirmar acción</h3>
+      <p id="confirm-modal-msg" class="text-sm text-slate-600">¿Deseas continuar?</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" id="confirm-cancel-btn"
+          class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm cursor-pointer">
+          Cancelar
+        </button>
+        <button type="button" id="confirm-ok-btn"
+          class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm cursor-pointer">
+          Eliminar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST DE NOTIFICACIÓN -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-sm font-semibold px-4 py-3 rounded-xl shadow-xl"></div>
+
+  <script>
+    // =========================================================================
+    // 1. CONFIGURACIÓN Y ESTADO GLOBAL
+    // =========================================================================
+    const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwuT0LDBp-paaYtaoNDbOxhLFE8o6WmXgK1bE7OouGFOUAZWxz9hQMXCu-xdNWBMtEG/exec';
+    const STORAGE_KEY = 'mnr_reparaciones_units_v2';
+    const AUTH_KEY = 'mnr_dashboard_unlocked_v1';
+    const DASHBOARD_PASS = 'admin123';
+
+    let unitsData = [];
+    let isDashboardUnlocked = false;
+    let selectedStatus = '';
+    let selectedSubStatus = '';
+    let hasUnreportedDefects = false;
+    let html5QrScanner = null;
+    let statusChart = null;
+    let defectsChart = null;
+    let repairerChart = null;
+
+    // =========================================================================
+    // 2. UTILIDADES GENERALES Y MODAL DE CONFIRMACIÓN
+    // =========================================================================
+    function showToast(msg, isError = false) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.className = `fixed bottom-5 right-5 z-50 text-white text-sm font-semibold px-4 py-3 rounded-xl shadow-xl transition ${
+        isError ? 'bg-rose-600' : 'bg-slate-900'
+      }`;
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 3200);
+    }
+
+    function cleanSerialNumber(raw) {
+      if (!raw) return '';
+      return String(raw).replace(/^\*+|\*+$/g, '').replace(/[^A-Za-z0-9\-]/g, '').toUpperCase().trim();
+    }
+
+    function getLocalDateStr(dateObj = new Date()) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function getLocalTimeStr(dateObj = new Date()) {
+      return dateObj.toTimeString().slice(0, 5);
+    }
+
+    function getISOWeekString(dateStr) {
+      const date = new Date(dateStr + 'T12:00:00');
+      const dayNum = date.getUTCDay() || 7;
+      date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+      return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+    }
+
+    function openConfirmModal(title, msg, onConfirm) {
+      const modal = document.getElementById('confirm-modal');
+      document.getElementById('confirm-modal-title').textContent = title;
+      document.getElementById('confirm-modal-msg').textContent = msg;
+      modal.classList.remove('hidden');
+
+      const cancelBtn = document.getElementById('confirm-cancel-btn');
+      const okBtn = document.getElementById('confirm-ok-btn');
+
+      const cleanup = () => {
+        modal.classList.add('hidden');
+        cancelBtn.onclick = null;
+        okBtn.onclick = null;
+      };
+
+      cancelBtn.onclick = cleanup;
+      okBtn.onclick = async () => {
+        cleanup();
+        if (typeof onConfirm === 'function') await onConfirm();
+      };
+    }
+
+    // =========================================================================
+    // 3. ALMACENAMIENTO LOCAL Y SINCRONIZACIÓN CON GOOGLE SHEETS
+    // =========================================================================
+    function loadLocalUnits() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        unitsData = raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        unitsData = [];
+      }
+    }
+
+    function saveLocalUnits() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(unitsData));
+      } catch (e) {}
+    }
+
+    async function postToGoogleSheets(payload) {
+      if (!GOOGLE_SCRIPT_URL) return;
+      const syncInd = document.getElementById('sync-indicator');
+      if (syncInd) {
+        syncInd.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span> Sincronizando...';
+      }
+
+      try {
+        await fetch(GOOGLE_SCRIPT_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        if (syncInd) {
+          syncInd.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Sincronizado con Sheets';
+        }
+      } catch (err) {
+        if (syncInd) {
+          syncInd.innerHTML = '<span class="w-2 h-2 rounded-full bg-rose-400"></span> Guardado local (sin red)';
+        }
+      }
+    }
+
+    async function sendMovementToGoogleSheets(unit, movement) {
+      const payload = {
+        timestamp: new Date().toISOString(),
+        serial: unit.serial,
+        date: movement.date,
+        time: movement.time,
+        repairer: movement.repairer,
+        status: movement.status,
+        subStatus: movement.subStatus || '',
+        hasUnreported: movement.unreportedDefects ? 'Si' : 'No',
+        unreportedCount: movement.defectsQty || 0,
+        unreportedDesc: movement.defectsDesc || '',
+        comment: movement.comment || '',
+        totalMovements: unit.history.length
+      };
+      await postToGoogleSheets(payload);
+    }
+
+    async function syncFromGoogleSheets() {
+      if (!GOOGLE_SCRIPT_URL) return;
+      const btn = document.getElementById('sync-sheets-btn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Sincronizando...';
+      }
+
+      try {
+        const res = await fetch(`${GOOGLE_SCRIPT_URL}?action=getHistory`);
+        const json = await res.json();
+        if (json && json.ok && Array.isArray(json.rows)) {
+          const map = new Map();
+          json.rows.forEach((r) => {
+            const serial = cleanSerialNumber(r.serial);
+            if (!serial) return;
+
+            let parsedDate = r.date || getLocalDateStr();
+            let parsedTime = r.time || '00:00';
+            if (r.timestampStr && r.timestampStr.includes('/')) {
+              const parts = r.timestampStr.split(' ');
+              const dParts = parts[0].split('/');
+              if (dParts.length === 3) {
+                parsedDate = `${dParts[2]}-${dParts[1]}-${dParts[0]}`;
+              }
+              if (parts[1]) {
+                parsedTime = parts[1].slice(0, 5);
+              }
+            }
+
+            const mov = {
+              date: parsedDate,
+              time: parsedTime,
+              repairer: r.repairer || '',
+              status: r.status || 'FQC',
+              subStatus: r.subStatus || '',
+              unreportedDefects: r.hasUnreported === 'Si' || Boolean(r.unreportedDefects),
+              defectsQty: Number(r.unreportedCount || r.defectsQty || 0),
+              defectsDesc: r.unreportedDesc || r.defectsDesc || '',
+              comment: r.comment || ''
+            };
+
+            if (!map.has(serial)) {
+              map.set(serial, { serial, history: [] });
+            }
+            map.get(serial).history.push(mov);
+          });
+
+          if (map.size > 0) {
+            unitsData = Array.from(map.values()).map((u) => {
+              const last = u.history[u.history.length - 1];
+              return { ...u, ...last };
+            });
+            saveLocalUnits();
+            renderDashboard();
+            renderSessionList();
+            showToast(`Sincronizadas ${unitsData.length} unidades desde Google Sheets`);
+          } else {
+            showToast('Google Sheets aún no tiene registros');
+          }
+        }
+      } catch (err) {
+        showToast('No se pudo leer Sheets (mostrando datos locales)', true);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Sincronizar Sheets';
+        }
+      }
+    }
+
+    // =========================================================================
+    // 4. CONTROL DE ACCESO SOLO PARA DASHBOARD
+    // =========================================================================
+    function unlockDashboard() {
+      isDashboardUnlocked = true;
+      try {
+        sessionStorage.setItem(AUTH_KEY, 'true');
+      } catch (e) {}
+
+      document.getElementById('auth-modal').classList.add('hidden');
+      document.getElementById('logout-btn').classList.remove('hidden');
+      document.getElementById('role-badge').classList.remove('hidden');
+      switchTab('dashboard');
+    }
+
+    function lockDashboard() {
+      isDashboardUnlocked = false;
+      try {
+        sessionStorage.removeItem(AUTH_KEY);
+      } catch (e) {}
+
+      document.getElementById('logout-btn').classList.add('hidden');
+      document.getElementById('role-badge').classList.add('hidden');
+      switchTab('captura');
+      showToast('Dashboard bloqueado');
+    }
+
+    function closeAuthModal() {
+      document.getElementById('auth-modal').classList.add('hidden');
+      document.getElementById('login-pass').value = '';
+      document.getElementById('login-error').classList.add('hidden');
+    }
+
+    document.getElementById('login-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const pass = document.getElementById('login-pass').value;
+      const errEl = document.getElementById('login-error');
+
+      if (pass === DASHBOARD_PASS) {
+        errEl.classList.add('hidden');
+        document.getElementById('login-pass').value = '';
+        unlockDashboard();
+      } else {
+        errEl.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('close-auth-btn').addEventListener('click', closeAuthModal);
+    document.getElementById('cancel-auth-btn').addEventListener('click', closeAuthModal);
+    document.getElementById('logout-btn').addEventListener('click', lockDashboard);
+
+    // =========================================================================
+    // 5. NAVEGACIÓN ENTRE VISTAS
+    // =========================================================================
+    function switchTab(tab) {
+      const viewCap = document.getElementById('view-captura');
+      const viewDash = document.getElementById('view-dashboard');
+      const btnCap = document.getElementById('tab-captura');
+      const btnDash = document.getElementById('tab-dashboard');
+
+      if (tab === 'dashboard') {
+        if (!isDashboardUnlocked) {
+          document.getElementById('login-error').classList.add('hidden');
+          document.getElementById('login-pass').value = '';
+          document.getElementById('auth-modal').classList.remove('hidden');
+          setTimeout(() => document.getElementById('login-pass').focus(), 50);
+          return;
+        }
+        stopScanner();
+        viewCap.classList.add('hidden');
+        viewDash.classList.remove('hidden');
+        btnDash.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-blue-600 text-white transition cursor-pointer';
+        btnCap.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition cursor-pointer';
+        renderDashboard();
+      } else {
+        viewDash.classList.add('hidden');
+        viewCap.classList.remove('hidden');
+        btnCap.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-blue-600 text-white transition cursor-pointer';
+        btnDash.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition cursor-pointer';
+      }
+    }
+
+    document.getElementById('tab-captura').addEventListener('click', () => switchTab('captura'));
+    document.getElementById('tab-dashboard').addEventListener('click', () => switchTab('dashboard'));
+
+    // =========================================================================
+    // 6. ESCÁNER DUAL DE CÓDIGO DE BARRAS 1D (CÁMARA EN VIVO + FOTO NATIVA)
+    // =========================================================================
+    function onScanSuccess(decodedText) {
+      const cleaned = cleanSerialNumber(decodedText);
+      if (!cleaned) return;
+      const serialInput = document.getElementById('serial-number');
+      serialInput.value = cleaned;
+      checkSerialHistoryHint(cleaned);
+      stopScanner();
+      showToast(`Serie escaneada: ${cleaned}`);
+    }
+
+    async function startScanner() {
+      const panel = document.getElementById('scanner-panel');
+      const statusEl = document.getElementById('scanner-status');
+      panel.classList.remove('hidden');
+      statusEl.textContent = 'Abriendo cámara...';
+
+      if (typeof Html5Qrcode === 'undefined' || !window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = 'Cámara en vivo restringida aquí. Toca "Usar Foto" arriba para escanear con la cámara de tu celular.';
+        return;
+      }
+
+      try {
+        html5QrScanner = new Html5Qrcode('qr-reader', {
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_93,
+            Html5QrcodeSupportedFormats.ITF
+          ],
+          experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+        });
+
+        await html5QrScanner.start(
+          { facingMode: 'environment' },
+          { fps: 12, qrbox: { width: 280, height: 100 } },
+          onScanSuccess,
+          () => {}
+        );
+        statusEl.textContent = 'Escaneando código de barras 1D...';
+      } catch (err) {
+        statusEl.textContent = 'No se pudo abrir video en vivo. Usa el botón "Usar Foto" arriba para tomar foto a la placa.';
+      }
+    }
+
+    async function stopScanner() {
+      const panel = document.getElementById('scanner-panel');
+      if (html5QrScanner) {
+        try {
+          if (html5QrScanner.isScanning) {
+            await html5QrScanner.stop();
+          }
+          html5QrScanner.clear();
+        } catch (e) {}
+        html5QrScanner = null;
+      }
+      if (panel) panel.classList.add('hidden');
+    }
+
+    document.getElementById('toggle-scanner-btn').addEventListener('click', () => {
+      const panel = document.getElementById('scanner-panel');
+      if (panel.classList.contains('hidden')) startScanner();
+      else stopScanner();
+    });
+
+    document.getElementById('close-scanner-btn').addEventListener('click', stopScanner);
+
+    document.getElementById('native-camera-input').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const statusEl = document.getElementById('scanner-status');
+      statusEl.textContent = 'Leyendo código de barras de la foto...';
+
+      try {
+        const fileScanner = new Html5Qrcode('qr-file-reader', {
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_93,
+            Html5QrcodeSupportedFormats.ITF
+          ]
+        });
+        const decoded = await fileScanner.scanFile(file, true);
+        fileScanner.clear();
+        onScanSuccess(decoded);
+      } catch (err) {
+        statusEl.textContent = 'No se detectó el código en la foto. Acerca más la cámara y evita reflejos.';
+        showToast('No se pudo leer el código de la foto', true);
+      }
+      e.target.value = '';
+    });
+
+    // =========================================================================
+    // 7. LÓGICA DEL FORMULARIO DE CAPTURA
+    // =========================================================================
+    function checkSerialHistoryHint(serialVal) {
+      const hint = document.getElementById('serial-history-hint');
+      const existing = unitsData.find((u) => u.serial === serialVal);
+      if (existing) {
+        hint.textContent = `Unidad registrada previamente (${existing.history.length} mov. | Último estatus: ${existing.status}). Este registro se agregará a su historial.`;
+        hint.classList.remove('hidden');
+      } else {
+        hint.classList.add('hidden');
+      }
+    }
+
+    document.getElementById('serial-number').addEventListener('input', (e) => {
+      const cleaned = cleanSerialNumber(e.target.value);
+      e.target.value = cleaned;
+      checkSerialHistoryHint(cleaned);
+    });
+
+    document.querySelectorAll('.status-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.status-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedStatus = btn.dataset.status;
+        document.getElementById('final-status').value = selectedStatus;
+
+        const subBox = document.getElementById('cont-suboptions');
+        if (selectedStatus === 'Cont') {
+          subBox.classList.remove('hidden');
+        } else {
+          subBox.classList.add('hidden');
+          selectedSubStatus = '';
+          document.querySelectorAll('.sub-btn').forEach((sb) => sb.classList.remove('active'));
+        }
+      });
+    });
+
+    document.querySelectorAll('.sub-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.sub-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedSubStatus = btn.dataset.sub;
+      });
+    });
+
+    document.getElementById('defects-no-btn').addEventListener('click', () => {
+      hasUnreportedDefects = false;
+      document.getElementById('defects-no-btn').classList.add('active');
+      document.getElementById('defects-yes-btn').classList.remove('active');
+      document.getElementById('defects-details-box').classList.add('hidden');
+    });
+
+    document.getElementById('defects-yes-btn').addEventListener('click', () => {
+      hasUnreportedDefects = true;
+      document.getElementById('defects-yes-btn').classList.add('active');
+      document.getElementById('defects-no-btn').classList.remove('active');
+      document.getElementById('defects-details-box').classList.remove('hidden');
+    });
+
+    document.getElementById('repair-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const serial = cleanSerialNumber(document.getElementById('serial-number').value);
+      const repairer = document.getElementById('repairer-name').value.trim();
+      const comment = document.getElementById('unit-comment').value.trim();
+
+      if (!serial) {
+        showToast('Ingresa un número de serie válido', true);
+        return;
+      }
+      if (!selectedStatus) {
+        showToast('Selecciona un Estatus Final', true);
+        return;
+      }
+      if (selectedStatus === 'Cont' && !selectedSubStatus) {
+        showToast('Selecciona Pintura o Soldadura en Contención', true);
+        return;
+      }
+
+      const defectsQty = hasUnreportedDefects ? Math.max(1, parseInt(document.getElementById('defects-qty').value || '1', 10)) : 0;
+      const defectsDesc = hasUnreportedDefects ? document.getElementById('defects-desc').value.trim() : '';
+
+      const now = new Date();
+      const movement = {
+        date: getLocalDateStr(now),
+        time: getLocalTimeStr(now),
+        repairer,
+        status: selectedStatus,
+        subStatus: selectedSubStatus,
+        unreportedDefects: hasUnreportedDefects,
+        defectsQty,
+        defectsDesc,
+        comment
+      };
+
+      let existingUnit = unitsData.find((u) => u.serial === serial);
+      if (existingUnit) {
+        existingUnit.history.push(movement);
+        Object.assign(existingUnit, movement);
+      } else {
+        existingUnit = {
+          serial,
+          ...movement,
+          history: [movement]
+        };
+        unitsData.unshift(existingUnit);
+      }
+
+      saveLocalUnits();
+      renderSessionList();
+      await sendMovementToGoogleSheets(existingUnit, movement);
+
+      document.getElementById('serial-number').value = '';
+      document.getElementById('serial-history-hint').classList.add('hidden');
+      document.getElementById('unit-comment').value = '';
+      document.getElementById('defects-desc').value = '';
+      document.getElementById('defects-qty').value = '1';
+      document.getElementById('defects-no-btn').click();
+      document.querySelectorAll('.status-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.sub-btn').forEach((b) => b.classList.remove('active'));
+      document.getElementById('cont-suboptions').classList.add('hidden');
+      selectedStatus = '';
+      selectedSubStatus = '';
+
+      showToast(`Unidad ${serial} guardada y enviada a Google Sheets`);
+    });
+
+    function renderSessionList() {
+      const container = document.getElementById('session-list');
+      const countEl = document.getElementById('session-count');
+      countEl.textContent = `${unitsData.length} unidades`;
+
+      if (unitsData.length === 0) {
+        container.innerHTML = '<p class="text-xs text-slate-400 py-3 text-center">Aún no hay capturas registradas.</p>';
+        return;
+      }
+
+      container.innerHTML = unitsData.slice(0, 6).map((u) => {
+        const badgeStatus = u.subStatus ? `${u.status} - ${u.subStatus}` : u.status;
+        return `
+          <div class="py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <span class="font-mono font-bold text-slate-900">${u.serial}</span>
+              <span class="ml-2 text-xs text-slate-500">${u.repairer} • ${u.date} ${u.time}</span>
+              ${u.comment ? `<p class="text-xs text-slate-500 mt-0.5">"${u.comment}"</p>` : ''}
+            </div>
+            <div class="text-right shrink-0">
+              <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">${badgeStatus}</span>
+              <span class="block text-[11px] text-slate-400 mt-0.5">${u.history.length} mov.</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 8. DASHBOARD, FILTROS Y GRÁFICAS
+    // =========================================================================
+    document.getElementById('period-type').addEventListener('change', (e) => {
+      const type = e.target.value;
+      const wrapper = document.getElementById('period-value-wrapper');
+      const label = document.getElementById('period-value-label');
+      const oldInput = document.getElementById('period-value');
+
+      if (type === 'all') {
+        wrapper.classList.add('hidden');
+        renderDashboard();
+        return;
+      }
+
+      wrapper.classList.remove('hidden');
+      const newInput = document.createElement('input');
+      newInput.id = 'period-value';
+      newInput.className = oldInput.className;
+
+      const today = getLocalDateStr();
+      if (type === 'day') {
+        label.textContent = 'Día';
+        newInput.type = 'date';
+        newInput.value = today;
+      } else if (type === 'week') {
+        label.textContent = 'Semana';
+        newInput.type = 'week';
+        newInput.value = getISOWeekString(today);
+      } else if (type === 'month') {
+        label.textContent = 'Mes';
+        newInput.type = 'month';
+        newInput.value = today.slice(0, 7);
+      } else if (type === 'year') {
+        label.textContent = 'Año';
+        newInput.type = 'number';
+        newInput.min = '2020';
+        newInput.max = '2099';
+        newInput.value = today.slice(0, 4);
+      }
+
+      newInput.addEventListener('change', renderDashboard);
+      oldInput.replaceWith(newInput);
+      renderDashboard();
+    });
+
+    document.getElementById('filter-status').addEventListener('change', renderDashboard);
+    document.getElementById('search-serial').addEventListener('input', renderDashboard);
+    document.getElementById('sync-sheets-btn').addEventListener('click', syncFromGoogleSheets);
+
+    document.getElementById('clear-filters-btn').addEventListener('click', () => {
+      document.getElementById('period-type').value = 'all';
+      document.getElementById('period-value-wrapper').classList.add('hidden');
+      document.getElementById('filter-status').value = 'ALL';
+      document.getElementById('search-serial').value = '';
+      renderDashboard();
+    });
+
+    function getFilteredUnits() {
+      const pType = document.getElementById('period-type').value;
+      const pInput = document.getElementById('period-value');
+      const pVal = pInput ? pInput.value : '';
+      const fStatus = document.getElementById('filter-status').value;
+      const q = document.getElementById('search-serial').value.trim().toUpperCase();
+
+      return unitsData.filter((u) => {
+        if (fStatus !== 'ALL' && u.status !== fStatus) return false;
+        if (q && !u.serial.includes(q) && !u.repairer.toUpperCase().includes(q)) return false;
+
+        if (pType !== 'all' && pVal) {
+          if (pType === 'day' && u.date !== pVal) return false;
+          if (pType === 'week' && getISOWeekString(u.date) !== pVal) return false;
+          if (pType === 'month' && !u.date.startsWith(pVal)) return false;
+          if (pType === 'year' && !u.date.startsWith(pVal)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderDashboard() {
+      const filtered = getFilteredUnits();
+
+      const totalUnits = filtered.length;
+      const totalMoves = filtered.reduce((acc, u) => acc + u.history.length, 0);
+      const releasedCount = filtered.filter((u) => u.status === 'FQC' || u.status === 'FVT').length;
+      const reworksCount = filtered.filter((u) => u.history.length > 1).length;
+      const unreportedTotal = filtered.reduce((acc, u) => {
+        return acc + u.history.reduce((s, m) => s + (m.unreportedDefects ? Number(m.defectsQty || 0) : 0), 0);
+      }, 0);
+
+      document.getElementById('kpi-total-units').textContent = totalUnits;
+      document.getElementById('kpi-total-moves').textContent = `${totalMoves} movimientos totales`;
+      document.getElementById('kpi-released').textContent = releasedCount;
+      document.getElementById('kpi-reworks').textContent = reworksCount;
+      document.getElementById('kpi-unreported').textContent = unreportedTotal;
+      document.getElementById('table-count-label').textContent = `${totalUnits} unidades`;
+
+      renderCharts(filtered, unreportedTotal);
+      renderTable(filtered);
+    }
+
+    function renderCharts(filtered, unreportedTotal) {
+      if (typeof Chart === 'undefined') return;
+      const statusCounts = { FQC: 0, FVT: 0, Apoyo: 0, Cont: 0 };
+      const defectsByStatus = { FQC: 0, FVT: 0, Apoyo: 0, Cont: 0 };
+      const repairerCounts = {};
+
+      filtered.forEach((u) => {
+        if (statusCounts[u.status] !== undefined) statusCounts[u.status]++;
+        repairerCounts[u.repairer] = (repairerCounts[u.repairer] || 0) + 1;
+
+        u.history.forEach((m) => {
+          if (m.unreportedDefects && defectsByStatus[m.status] !== undefined) {
+            defectsByStatus[m.status] += Number(m.defectsQty || 0);
+          }
+        });
+      });
+
+      document.getElementById('chart-defects-badge').textContent = `Total: ${unreportedTotal}`;
+
+      if (statusChart) statusChart.destroy();
+      statusChart = new Chart(document.getElementById('status-chart'), {
+        type: 'doughnut',
+        data: {
+          labels: ['FQC', 'FVT', 'Apoyo', 'Cont'],
+          datasets: [{
+            data: [statusCounts.FQC, statusCounts.FVT, statusCounts.Apoyo, statusCounts.Cont],
+            backgroundColor: ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6']
+          }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+
+      if (defectsChart) defectsChart.destroy();
+      defectsChart = new Chart(document.getElementById('defects-chart'), {
+        type: 'bar',
+        data: {
+          labels: ['TOTAL', 'FQC', 'FVT', 'Apoyo', 'Cont'],
+          datasets: [{
+            label: 'Defectos No Reportados',
+            data: [unreportedTotal, defectsByStatus.FQC, defectsByStatus.FVT, defectsByStatus.Apoyo, defectsByStatus.Cont],
+            backgroundColor: ['#e11d48', '#fb7185', '#fda4af', '#f43f5e', '#be123c'],
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+      });
+
+      if (repairerChart) repairerChart.destroy();
+      repairerChart = new Chart(document.getElementById('repairer-chart'), {
+        type: 'bar',
+        data: {
+          labels: Object.keys(repairerCounts),
+          datasets: [{
+            label: 'Unidades',
+            data: Object.values(repairerCounts),
+            backgroundColor: '#2563eb',
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+      });
+    }
+
+    function renderTable(filtered) {
+      const tbody = document.getElementById('history-table-body');
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="py-8 text-center text-slate-400">No hay unidades para los filtros seleccionados.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((u) => {
+        const statusText = u.subStatus ? `${u.status} - ${u.subStatus}` : u.status;
+        const defectsVal = u.unreportedDefects ? u.defectsQty : 'No';
+        return `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-3 px-4 whitespace-nowrap text-xs text-slate-600">${u.date} <span class="text-slate-400">${u.time}</span></td>
+            <td class="py-3 px-4">
+              <button type="button" onclick="openTimelineModal('${u.serial}')"
+                class="font-mono font-bold text-blue-600 hover:text-blue-800 underline decoration-blue-300 underline-offset-2 cursor-pointer">
+                ${u.serial}
+              </button>
+            </td>
+            <td class="py-3 px-4">
+              <span class="px-2 py-0.5 rounded-full text-xs font-bold ${
+                u.history.length > 1 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'
+              }">
+                ${u.history.length} ${u.history.length === 1 ? 'ingreso' : 'retrabajos'}
+              </span>
+            </td>
+            <td class="py-3 px-4 font-medium text-slate-800">${u.repairer}</td>
+            <td class="py-3 px-4">
+              <span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                ${statusText}
+              </span>
+            </td>
+            <td class="py-3 px-4 text-center font-bold ${u.unreportedDefects ? 'text-rose-600' : 'text-slate-400'}">
+              ${defectsVal}
+            </td>
+            <td class="py-3 px-4 text-xs text-slate-700 max-w-xs">${u.defectsDesc || '-'}</td>
+            <td class="py-3 px-4 text-xs text-slate-600 max-w-xs">${u.comment || '-'}</td>
+            <td class="py-3 px-4 text-right whitespace-nowrap">
+              <button type="button" onclick="deleteUnitRecord('${u.serial}')"
+                class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 text-xs font-bold transition cursor-pointer">
+                Eliminar
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 9. BORRADO DE UNIDAD COMPLETA Y MOVIMIENTOS INDIVIDUALES
+    // =========================================================================
+    window.deleteUnitRecord = function (serial) {
+      openConfirmModal(
+        'Eliminar Unidad',
+        `¿Seguro que deseas eliminar la unidad ${serial} y todo su historial? También se borrará de Google Sheets.`,
+        async () => {
+          unitsData = unitsData.filter((u) => u.serial !== serial);
+          saveLocalUnits();
+          renderDashboard();
+          renderSessionList();
+          await postToGoogleSheets({ action: 'deleteUnit', serial });
+          showToast(`Unidad ${serial} eliminada correctamente`);
+        }
+      );
+    };
+
+    window.deleteSingleMovement = function (serial, histIndex) {
+      const unit = unitsData.find((u) => u.serial === serial);
+      if (!unit || !unit.history[histIndex]) return;
+      const targetMov = unit.history[histIndex];
+
+      openConfirmModal(
+        'Eliminar Movimiento',
+        `¿Eliminar este movimiento de ${serial} (${targetMov.date} ${targetMov.time} - ${targetMov.repairer})?`,
+        async () => {
+          unit.history.splice(histIndex, 1);
+
+          if (unit.history.length === 0) {
+            unitsData = unitsData.filter((u) => u.serial !== serial);
+            document.getElementById('timeline-modal').classList.add('hidden');
+          } else {
+            const latest = unit.history[unit.history.length - 1];
+            Object.assign(unit, latest);
+            openTimelineModal(serial);
+          }
+
+          saveLocalUnits();
+          renderDashboard();
+          renderSessionList();
+
+          await postToGoogleSheets({
+            action: 'deleteMovement',
+            serial,
+            date: targetMov.date,
+            time: targetMov.time,
+            repairer: targetMov.repairer
+          });
+
+          showToast('Movimiento eliminado');
+        }
+      );
+    };
+
+    // =========================================================================
+    // 10. MODAL TIMELINE DE RETRABAJOS
+    // =========================================================================
+    window.openTimelineModal = function (serial) {
+      const unit = unitsData.find((u) => u.serial === serial);
+      if (!unit) return;
+
+      document.getElementById('timeline-modal-title').textContent = `Serie: ${unit.serial} (${unit.history.length} mov.)`;
+      const body = document.getElementById('timeline-modal-body');
+
+      const items = unit.history.map((m, origIdx) => ({ m, origIdx })).reverse();
+      body.innerHTML = items.map(({ m, origIdx }) => {
+        const stepNumber = origIdx + 1;
+        const label = stepNumber === 1 ? 'Registro Inicial' : `Retrabajo #${stepNumber}`;
+        const statusFull = m.subStatus ? `${m.status} - ${m.subStatus}` : m.status;
+        return `
+          <div class="relative pl-6 pb-4 border-l-2 border-blue-500 last:border-transparent">
+            <span class="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-blue-600 ring-4 ring-blue-100"></span>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-extrabold uppercase text-blue-700">${label}</span>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-semibold text-slate-500">${m.date} • ${m.time}</span>
+                  <button type="button" onclick="deleteSingleMovement('${unit.serial}', ${origIdx})"
+                    class="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer">
+                    Eliminar registro
+                  </button>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <span class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-blue-600 text-white">${statusFull}</span>
+                <span class="text-xs font-semibold text-slate-700">Reparador: <strong>${m.repairer}</strong></span>
+              </div>
+              <p class="text-xs text-slate-700">
+                <strong>Defectos no reportados:</strong> ${m.unreportedDefects ? `Sí (${m.defectsQty}) - ${m.defectsDesc}` : 'No'}
+              </p>
+              ${m.comment ? `<p class="text-xs text-slate-600 bg-white p-2 rounded-lg border border-slate-200"><strong>Comentario:</strong> ${m.comment}</p>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('timeline-modal').classList.remove('hidden');
+    };
+
+    document.getElementById('close-timeline-btn').addEventListener('click', () => {
+      document.getElementById('timeline-modal').classList.add('hidden');
+    });
+
+    // =========================================================================
+    // 11. EXPORTACIÓN A CSV
+    // =========================================================================
+    document.getElementById('export-csv-btn').addEventListener('click', () => {
+      const filtered = getFilteredUnits();
+      if (filtered.length === 0) {
+        showToast('No hay datos para exportar', true);
+        return;
+      }
+
+      const headers = ['Fecha', 'Hora', 'Numero de Serie', 'Movimientos', 'Reparador', 'Estatus Final', 'Defectos No Reportados', 'Detalle Defectos', 'Comentario'];
+      const rows = filtered.map((u) => [
+        u.date,
+        u.time,
+        u.serial,
+        u.history.length,
+        `"${u.repairer.replace(/"/g, '""')}"`,
+        u.subStatus ? `${u.status} - ${u.subStatus}` : u.status,
+        u.unreportedDefects ? u.defectsQty : 'No',
+        `"${(u.defectsDesc || '').replace(/"/g, '""')}"`,
+        `"${(u.comment || '').replace(/"/g, '""')}"`
+      ]);
+
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Control_Reparaciones_MNR_${getLocalDateStr()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // =========================================================================
+    // 12. ARRANQUE INICIAL
+    // =========================================================================
+    // 12. ARRANQUE INICIAL (CAPTURADOR LIBRE POR DEFECTO)
+    // =========================================================================
+    loadLocalUnits();
+    renderSessionList();
+    try {
+      if (sessionStorage.getItem(AUTH_KEY) === 'true') {
+        isDashboardUnlocked = true;
+        document.getElementById('logout-btn').classList.remove('hidden');
+        document.getElementById('role-badge').classList.remove('hidden');
+      }
+    } catch (e) {}
+  </script>
+</body>
+</html>
